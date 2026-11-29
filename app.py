@@ -1739,7 +1739,7 @@ class App(tk.Tk):
     def add_product(self):
         w = tk.Toplevel(self)
         w.title("Agregar producto")
-        w.geometry("720x790")
+        w.geometry("720x850")
         w.resizable(True, True)
         w.transient(self)
         w.grab_set()
@@ -1753,7 +1753,13 @@ class App(tk.Tk):
         tk.Label(form, text="Precio", bg="white", fg="#333", font=("Segoe UI", 10, "bold")).pack(anchor="w")
         price_var = tk.StringVar(value="0")
         price_entry = tk.Entry(form, textvariable=price_var, font=("Segoe UI", 12), relief="solid", bd=1, justify="right")
-        price_entry.pack(fill="x", pady=(3, 12), ipady=6)
+        price_entry.pack(fill="x", pady=(3, 8), ipady=6)
+        tk.Label(form, text="Unidades iniciales", bg="white", fg="#333", font=("Segoe UI", 10, "bold")).pack(anchor="w")
+        initial_qty = tk.StringVar(value="0")
+        tk.Entry(form, textvariable=initial_qty, font=("Segoe UI", 12), relief="solid", bd=1).pack(fill="x", pady=(3, 8), ipady=6)
+        tk.Label(form, text="Costo por unidad (opcional)", bg="white", fg="#333", font=("Segoe UI", 10, "bold")).pack(anchor="w")
+        initial_cost = tk.StringVar(value="0")
+        tk.Entry(form, textvariable=initial_cost, font=("Segoe UI", 12), relief="solid", bd=1).pack(fill="x", pady=(3, 8), ipady=6)
         # El precio se deja escribir/pegar sin insertar puntos automáticamente.
         # Al guardar se convierte a número entero.
         c = database()
@@ -1791,6 +1797,14 @@ class App(tk.Tk):
         def save():
             name = name_entry.get().strip()
             price = parse_money(price_var.get())
+            try:
+                quantity = int(initial_qty.get().strip())
+                cost = parse_money(initial_cost.get())
+                if quantity < 0:
+                    raise ValueError()
+            except ValueError:
+                messagebox.showerror("Inventario", "Escribe una cantidad inicial válida (cero o más).", parent=w)
+                return
             category = category_var.get().strip()
             if not name:
                 messagebox.showerror("Producto", "Escribe el nombre del producto.", parent=w)
@@ -1811,7 +1825,10 @@ class App(tk.Tk):
                         safe_remove_image(relative)
                     messagebox.showinfo("Producto existente", "Ya existe ese producto al mismo precio de venta. Selecciónalo en Inventario para añadir unidades.", parent=w)
                     return
-                c.execute("INSERT INTO productos(nombre,categoria,precio,imagen) VALUES(?,?,?,?)", (name, category, price, relative))
+                cursor = c.execute("INSERT INTO productos(nombre,categoria,precio,imagen) VALUES(?,?,?,?)", (name, category, price, relative))
+                if quantity:
+                    c.execute("INSERT INTO lotes_inventario(producto_id,fecha,cantidad_inicial,cantidad_restante,costo_unitario) VALUES(?,?,?,?,?)",
+                              (cursor.lastrowid, datetime.now().isoformat(sep=" ", timespec="seconds"), quantity, quantity, cost))
                 c.commit()
                 c.close()
                 w.destroy()
