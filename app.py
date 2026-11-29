@@ -87,6 +87,28 @@ def database():
         precio INTEGER NOT NULL,
         FOREIGN KEY(venta_id) REFERENCES ventas(id) ON DELETE CASCADE
     )""")
+    # Inventario: cada producto se identifica por nombre, categoría y precio final.
+    # Los lotes guardan los costos individuales aunque se muestren en un solo grupo.
+    c.execute("""CREATE TABLE IF NOT EXISTS lotes_inventario(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        producto_id INTEGER NOT NULL,
+        fecha TEXT NOT NULL,
+        cantidad_inicial INTEGER NOT NULL CHECK(cantidad_inicial >= 0),
+        cantidad_restante INTEGER NOT NULL CHECK(cantidad_restante >= 0),
+        costo_unitario INTEGER NOT NULL DEFAULT 0 CHECK(costo_unitario >= 0),
+        FOREIGN KEY(producto_id) REFERENCES productos(id) ON DELETE CASCADE
+    )""")
+    c.execute("""CREATE TABLE IF NOT EXISTS salidas_inventario(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        venta_id INTEGER NOT NULL,
+        lote_id INTEGER,
+        producto_id INTEGER,
+        cantidad INTEGER NOT NULL,
+        costo_unitario INTEGER NOT NULL,
+        FOREIGN KEY(venta_id) REFERENCES ventas(id) ON DELETE CASCADE,
+        FOREIGN KEY(lote_id) REFERENCES lotes_inventario(id) ON DELETE SET NULL,
+        FOREIGN KEY(producto_id) REFERENCES productos(id) ON DELETE SET NULL
+    )""")
     c.execute("""CREATE TABLE IF NOT EXISTS clientes(
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         nombre TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -246,6 +268,7 @@ class App(tk.Tk):
             ("📅  Ventas de esta semana", lambda: self.show_history("Semana")),
             ("📆  Ventas de este mes", lambda: self.show_history("Mes")),
             ("📦  Productos y categorías", self.show_manager),
+            ("📋  Inventario", self.show_inventory),
             ("👥  Clientes / Fiados", self.show_clients),
             ("⚙  Configuración", self.show_settings),
         ]
@@ -689,7 +712,10 @@ class App(tk.Tk):
             price_label = tk.Label(card, text=money(price), bg="#eef2f5", fg="#17191d",
                                    font=("Segoe UI", 10, "bold"))
             price_label.pack()
-            for widget in (card, visual, name_label, price_label):
+            stock = self.stock_for_product(pid)
+            stock_label = tk.Label(card, text=f"Disponibles: {stock}", bg="#eef2f5", fg="#667085", font=("Segoe UI", 8))
+            stock_label.pack()
+            for widget in (card, visual, name_label, price_label, stock_label):
                 widget.bind("<Button-1>", lambda _e, p=pid: self.add_to_cart(p))
                 widget.bind("<Button-3>", lambda _e, p=pid: self.product_context_menu(_e, p))
 
@@ -736,8 +762,12 @@ class App(tk.Tk):
     def add_to_cart(self, pid):
         c = database()
         row = c.execute("SELECT nombre,precio FROM productos WHERE id=?", (pid,)).fetchone()
+        available = c.execute("SELECT COALESCE(SUM(cantidad_restante),0) FROM lotes_inventario WHERE producto_id=?", (pid,)).fetchone()[0]
         c.close()
         if not row:
+            return
+        if self.cart.get(pid, [None,None,0])[2] >= available:
+            messagebox.showwarning("Sin existencias", "No quedan suficientes unidades de este producto.")
             return
         if pid in self.cart:
             self.cart[pid][2] += 1
@@ -898,6 +928,14 @@ class App(tk.Tk):
         now = datetime.now().replace(microsecond=0)
         c = database()
         cur = c.cursor()
+        # Transacción única: venta y descuento de existencias siempre juntos.
+        cur.execute("BEGIN IMMEDIATE")
+        for pid, (_, _, requested) in self.cart.items():
+            available = cur.execute("SELECT COALESCE(SUM(cantidad_restante),0) FROM lotes_inventario WHERE producto_id=?", (pid,)).fetchone()[0]
+            if available < requested:
+                c.rollback(); c.close()
+                messagebox.showwarning("Inventario", "No hay suficientes unidades. Revisa el carrito.")
+                return
         cur.execute("INSERT INTO ventas(fecha,total,recibido,cambio,descuento) VALUES(?,?,?,?,?)",
                     (now.isoformat(sep=" "), total, self.received, self.received - total, descuento))
         sale_id = cur.lastrowid
@@ -911,6 +949,16 @@ class App(tk.Tk):
             "INSERT INTO detalle(venta_id,nombre,cantidad,precio) VALUES(?,?,?,?)",
             rows
         )
+        for pid, (_, _, requested) in self.cart.items():
+            remaining = requested
+            lots = cur.execute("SELECT id,cantidad_restante,costo_unitario FROM lotes_inventario WHERE producto_id=? AND cantidad_restante>0 ORDER BY id", (pid,)).fetchall()
+            for lot_id, on_hand, unit_cost in lots:
+                taken = min(remaining, on_hand)
+                cur.execute("UPDATE lotes_inventario SET cantidad_restante=cantidad_restante-? WHERE id=?", (taken, lot_id))
+                cur.execute("INSERT INTO salidas_inventario(venta_id,lote_id,producto_id,cantidad,costo_unitario) VALUES(?,?,?,?,?)", (sale_id, lot_id, pid, taken, unit_cost))
+                remaining -= taken
+                if remaining == 0:
+                    break
         c.commit()
         c.close()
         descuento_texto = f"\nDescuento: {money(descuento)}" if descuento else ""
@@ -1544,6 +1592,7 @@ class App(tk.Tk):
         actions.pack(side="right", anchor="e")
         self.make_button(actions, "＋ Producto", self.add_product, bg=self.GREEN, fg="white",
                          font=("Segoe UI", 10, "bold")).pack(side="left", ipady=7, ipadx=9)
+        self.make_button(actions, "📦 Añadir unidades", self.restock_selected, bg="#e5f5ec", fg="#126e43").pack(side="left", padx=7, ipady=7, ipadx=9)
         self.make_button(actions, "＋ Categoría", self.add_category, bg="#fff1d2", fg="#76500c",
                          font=("Segoe UI", 10, "bold")).pack(side="left", padx=7, ipady=7, ipadx=9)
         self.make_button(actions, "🗑 Eliminar categoría", self.delete_category, bg="#ffe7e5", fg="#a5261f",
@@ -1675,7 +1724,8 @@ class App(tk.Tk):
             tk.Label(card, text=name, bg=card_bg, fg="#20252b", font=("Segoe UI", 10, "bold"),
                      wraplength=155, justify="center").pack(padx=7)
             tk.Label(card, text=money(price), bg=card_bg, fg=self.GREEN, font=("Segoe UI", 11, "bold")).pack(pady=(2, 0))
-            tk.Label(card, text=cat, bg=card_bg, fg="#7a828a", font=("Segoe UI", 8)).pack(pady=(0, 5))
+            stock = self.stock_for_product(pid)
+            tk.Label(card, text=f"Stock: {stock}  ·  {cat}", bg=card_bg, fg="#7a828a", font=("Segoe UI", 8)).pack(pady=(0, 5))
 
             def select(_e, p=pid):
                 self.manager_selected_id = p
@@ -1754,7 +1804,13 @@ class App(tk.Tk):
             try:
                 relative = copy_image(image_holder["path"], PRODUCTS, "producto") if image_holder["path"] else ""
                 c = database()
-                # No UNIQUE en nombre: los nombres repetidos están permitidos.
+                existing = c.execute("SELECT id FROM productos WHERE lower(trim(nombre))=lower(trim(?)) AND categoria=? AND precio=?", (name, category, price)).fetchone()
+                if existing:
+                    c.close()
+                    if relative:
+                        safe_remove_image(relative)
+                    messagebox.showinfo("Producto existente", "Ya existe ese producto al mismo precio de venta. Selecciónalo en Inventario para añadir unidades.", parent=w)
+                    return
                 c.execute("INSERT INTO productos(nombre,categoria,precio,imagen) VALUES(?,?,?,?)", (name, category, price, relative))
                 c.commit()
                 c.close()
@@ -2541,6 +2597,110 @@ class App(tk.Tk):
         except Exception as exc:
             messagebox.showerror("Imagen", f"No se pudo guardar la imagen.\n{exc}")
 
+
+    # ---------------------- Inventario integrado --------------------------
+    def stock_for_product(self, pid):
+        c = database()
+        qty = c.execute("SELECT COALESCE(SUM(cantidad_restante),0) FROM lotes_inventario WHERE producto_id=?", (pid,)).fetchone()[0]
+        c.close()
+        return qty
+
+    def restock_selected(self):
+        pid = getattr(self, "manager_selected_id", None)
+        if pid is None:
+            messagebox.showinfo("Inventario", "Selecciona primero un producto.")
+            return
+        self.add_stock(pid)
+
+    def add_stock(self, pid):
+        c = database()
+        product = c.execute("SELECT nombre,precio FROM productos WHERE id=?", (pid,)).fetchone()
+        c.close()
+        if not product:
+            return
+        dialog = tk.Toplevel(self)
+        dialog.title("Añadir mercancía")
+        dialog.geometry("410x330")
+        dialog.configure(bg="white")
+        dialog.transient(self)
+        dialog.grab_set()
+        tk.Label(dialog, text=f"{product[0]} · {money(product[1])}", font=("Segoe UI", 15, "bold"), bg="white").pack(pady=(24, 12))
+        tk.Label(dialog, text="Unidades nuevas", bg="white").pack()
+        qty_entry = tk.Entry(dialog, font=("Segoe UI", 13), justify="center")
+        qty_entry.pack(pady=(5, 14))
+        tk.Label(dialog, text="Costo de compra por unidad (opcional)", bg="white").pack()
+        cost_entry = tk.Entry(dialog, font=("Segoe UI", 13), justify="center")
+        cost_entry.insert(0, "0")
+        cost_entry.pack(pady=(5, 14))
+        def save_stock():
+            try:
+                quantity = int(qty_entry.get().strip())
+                cost = parse_money(cost_entry.get())
+                if quantity <= 0:
+                    raise ValueError("La cantidad debe ser mayor que cero.")
+                if cost < 0:
+                    raise ValueError("El costo no puede ser negativo.")
+                c = database()
+                c.execute("INSERT INTO lotes_inventario(producto_id,fecha,cantidad_inicial,cantidad_restante,costo_unitario) VALUES(?,?,?,?,?)",
+                          (pid, datetime.now().isoformat(sep=" ", timespec="seconds"), quantity, quantity, cost))
+                c.commit()
+                c.close()
+                dialog.destroy()
+                self.refresh_current_view()
+            except Exception as exc:
+                messagebox.showerror("Inventario", str(exc), parent=dialog)
+        self.make_button(dialog, "GUARDAR ENTRADA", save_stock, bg=self.GREEN, fg="white").pack(fill="x", padx=30, pady=12, ipady=9)
+        qty_entry.focus_set()
+
+    def show_inventory(self):
+        self.current_view = "inventory"
+        self.clear_body()
+        self.body.configure(padx=14, pady=12)
+        tk.Label(self.body, text="Inventario", bg=self.BG, fg="#20242a",
+                 font=("Segoe UI", 23, "bold")).pack(anchor="w", pady=(0, 5))
+        tk.Label(self.body, text="Productos agrupados por precio final. Los costos distintos quedan registrados en el mismo grupo.",
+                 bg=self.BG, fg=self.MUTED, font=("Segoe UI", 10)).pack(anchor="w", pady=(0, 15))
+        c = database()
+        rows = c.execute("""SELECT p.id,p.nombre,p.categoria,p.precio,
+            COALESCE(SUM(l.cantidad_restante),0),
+            COALESCE(SUM(l.cantidad_restante*l.costo_unitario),0)
+            FROM productos p LEFT JOIN lotes_inventario l ON l.producto_id=p.id
+            GROUP BY p.id ORDER BY p.nombre COLLATE NOCASE,p.precio DESC""").fetchall()
+        c.close()
+        summary = tk.Frame(self.body, bg="white", padx=14, pady=12)
+        summary.pack(fill="x", pady=(0, 12))
+        total_units = sum(r[4] for r in rows)
+        total_investment = sum(r[5] for r in rows)
+        total_potential = sum(r[3]*r[4] for r in rows)
+        tk.Label(summary, text=f"Unidades: {total_units}     Inversión: {money(total_investment)}     Valor de venta: {money(total_potential)}",
+                 bg="white", fg="#20242a", font=("Segoe UI", 13, "bold")).pack(anchor="w")
+        controls = tk.Frame(self.body, bg=self.BG)
+        controls.pack(fill="x", pady=(0, 8))
+        self.make_button(controls, "＋ Nuevo producto", self.add_product, bg=self.GREEN, fg="white").pack(side="left", padx=(0, 8), ipady=7, ipadx=9)
+        self.make_button(controls, "＋ Añadir unidades al seleccionado", lambda: self.inventory_restock(tree), bg="#e0edf8", fg="#184d77").pack(side="left", ipady=7, ipadx=9)
+        columns = ("producto", "categoria", "precio", "unidades", "inversion", "venta")
+        container = tk.Frame(self.body, bg="white")
+        container.pack(fill="both", expand=True)
+        tree = ttk.Treeview(container, columns=columns, show="headings", selectmode="browse")
+        headings = ("Producto", "Categoría", "Precio de venta", "Unidades", "Inversión", "Venta potencial")
+        for key, title in zip(columns, headings):
+            tree.heading(key, text=title)
+            tree.column(key, width=150 if key != "producto" else 230, anchor="center")
+        for pid, name, cat, price, qty, investment in rows:
+            tree.insert("", "end", iid=str(pid), values=(name,cat,money(price),qty,money(investment),money(qty*price)))
+        scroll = ttk.Scrollbar(container, orient="vertical", command=tree.yview)
+        tree.configure(yscrollcommand=scroll.set)
+        tree.pack(side="left", fill="both", expand=True)
+        scroll.pack(side="right", fill="y")
+        tree.bind("<Double-1>", lambda _event: self.inventory_restock(tree))
+
+    def inventory_restock(self, tree):
+        selected = tree.selection()
+        if not selected:
+            messagebox.showinfo("Inventario", "Selecciona el producto al que añadirás unidades.")
+            return
+        self.add_stock(int(selected[0]))
+
     # --------------------------- Navigation helpers ------------------------
     def refresh_current_view(self):
         if self.current_view == "sale":
@@ -2551,6 +2711,8 @@ class App(tk.Tk):
             self.show_settings()
         elif self.current_view == "clients":
             self.show_clients()
+        elif self.current_view == "inventory":
+            self.show_inventory()
         else:
             self.show_sale()
 
