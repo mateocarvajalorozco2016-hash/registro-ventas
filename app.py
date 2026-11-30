@@ -28,6 +28,7 @@ PRODUCTS = DATA / "productos"
 MONEY = DATA / "dinero"
 DEFAULT_MONEY = RESOURCE_BASE / "datos" / "dinero_predeterminado"
 DB = DATA / "ventas.db"
+BACKUP_DB = DATA / "ventas_copia_antes_inventario.db"
 CONFIG = DATA / "configuracion.json"
 for folder in (DATA, PRODUCTS, MONEY):
     folder.mkdir(parents=True, exist_ok=True)
@@ -55,6 +56,12 @@ def normalize(text):
 
 
 def database():
+    # Una copia de seguridad del historial previo antes de la primera migración.
+    if DB.exists() and not BACKUP_DB.exists():
+        try:
+            shutil.copy2(DB, BACKUP_DB)
+        except OSError:
+            pass
     c = sqlite3.connect(DB)
     c.execute("PRAGMA foreign_keys = ON")
     c.execute("""CREATE TABLE IF NOT EXISTS categorias(
@@ -112,6 +119,32 @@ def database():
         FOREIGN KEY(lote_id) REFERENCES lotes_inventario(id) ON DELETE SET NULL,
         FOREIGN KEY(producto_id) REFERENCES productos(id) ON DELETE SET NULL
     )""")
+    # Un mismo nombre/categoría/precio es un solo grupo de inventario.
+    # Esta migración conserva las existencias previas y el historial de ventas.
+    if c.execute("PRAGMA user_version").fetchone()[0] < 1:
+        duplicates = c.execute(
+            """SELECT GROUP_CONCAT(id) FROM productos
+               GROUP BY lower(trim(nombre)), lower(trim(categoria)), precio
+               HAVING count(*)>1"""
+        ).fetchall()
+        for (group_ids,) in duplicates:
+            ids = sorted(int(n) for n in group_ids.split(","))
+            primary = ids[0]
+            for duplicate in ids[1:]:
+                c.execute("UPDATE lotes_inventario SET producto_id=? WHERE producto_id=?",
+                          (primary, duplicate))
+                c.execute("UPDATE salidas_inventario SET producto_id=? WHERE producto_id=?",
+                          (primary, duplicate))
+                c.execute(
+                    """UPDATE productos SET imagen=(SELECT imagen FROM productos WHERE id=?)
+                       WHERE id=? AND imagen='' AND
+                       (SELECT imagen FROM productos WHERE id=?)<>''""",
+                    (duplicate, primary, duplicate)
+                )
+                c.execute("DELETE FROM productos WHERE id=?", (duplicate,))
+        c.execute("PRAGMA user_version = 1")
+    c.execute("""CREATE UNIQUE INDEX IF NOT EXISTS productos_grupo_unico
+                 ON productos(lower(trim(nombre)), lower(trim(categoria)), precio)""")
     c.execute("""CREATE TABLE IF NOT EXISTS clientes(
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         nombre TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -750,6 +783,9 @@ class App(tk.Tk):
         row = c.execute("SELECT nombre,imagen FROM productos WHERE id=?", (pid,)).fetchone()
         c.close()
         if not row:
+            return
+        if self.stock_for_product(pid) > 0:
+            messagebox.showwarning("Inventario", "Este producto tiene unidades disponibles. No puedes eliminarlo hasta que el inventario quede en cero.")
             return
         if not messagebox.askyesno("Confirmar eliminación", f'¿Eliminar el producto "{row[0]}"?', parent=self):
             return
@@ -1726,7 +1762,7 @@ class App(tk.Tk):
     def add_product(self):
         w = tk.Toplevel(self)
         w.title("Agregar producto")
-        w.geometry("720x850")
+        w.geometry("720x740")
         w.resizable(True, True)
         w.transient(self)
         w.grab_set()
@@ -1757,7 +1793,7 @@ class App(tk.Tk):
         combo = ttk.Combobox(form, textvariable=category_var, values=categories, state="readonly" if categories else "disabled")
         combo.pack(fill="x", pady=(3, 12), ipady=4)
         image_holder = {"path": "", "relative": ""}
-        preview_frame = tk.Frame(w, bg="#f0f2f4", width=620, height=300,
+        preview_frame = tk.Frame(w, bg="#f0f2f4", width=620, height=180,
                                  highlightthickness=1, highlightbackground="#dfe3e8")
         preview_frame.pack(fill="both", expand=True, padx=30, pady=8)
         preview_frame.pack_propagate(False)
@@ -1805,7 +1841,7 @@ class App(tk.Tk):
             try:
                 relative = copy_image(image_holder["path"], PRODUCTS, "producto") if image_holder["path"] else ""
                 c = database()
-                existing = c.execute("SELECT id FROM productos WHERE lower(trim(nombre))=lower(trim(?)) AND categoria=? AND precio=?", (name, category, price)).fetchone()
+                existing = c.execute("SELECT id FROM productos WHERE lower(trim(nombre))=lower(trim(?)) AND lower(trim(categoria))=lower(trim(?)) AND precio=?", (name, category, price)).fetchone()
                 if existing:
                     c.close()
                     if relative:
