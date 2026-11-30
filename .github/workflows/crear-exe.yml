@@ -3,12 +3,13 @@ name: Crear EXE de Windows
 on:
   workflow_dispatch:
   push:
-    branches: [ main, master ]
+    branches: [main, master, inventario-integrado-v1]
+  pull_request:
+    branches: [main]
 
 jobs:
   build:
     runs-on: windows-latest
-
     steps:
       - name: Descargar proyecto
         uses: actions/checkout@v4
@@ -24,11 +25,18 @@ jobs:
           pip install -r requirements.txt
           pip install pyinstaller
 
-      - name: Crear EXE
-        run: pyinstaller --noconfirm --onefile --windowed --name RegistroVentas app.py
+      - name: Comprobar codigo y pruebas de inventario
+        run: |
+          python -m compileall -q app.py inventory_core.py test_inventory.py
+          python -m unittest -v test_inventory
 
-      - name: Subir EXE
+      - name: Crear programa para Windows
+        run: |
+          pyinstaller --noconfirm --clean --onefile --windowed --name RegistroVentas --add-data "datos/dinero_predeterminado;datos/dinero_predeterminado" app.py
+
+      - name: Subir EXE listo para descargar
         uses: actions/upload-artifact@v4
         with:
-          name: RegistroVentas-Windows
+          name: RegistroVentas-Windows-Inventario
           path: dist/RegistroVentas.exe
+          if-no-files-found: error
