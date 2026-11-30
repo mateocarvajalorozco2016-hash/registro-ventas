@@ -1,0 +1,43 @@
+REGISTRO DE VENTAS — WINDOWS CON INVENTARIO
+
+Esta version une las ventas, el inventario, los clientes y los fiados.
+
+INSTALACION POR PRIMERA VEZ
+1. Extrae el ZIP de GitHub en una carpeta fija, por ejemplo Documentos\RegistroVentas.
+2. Ejecuta RegistroVentas.exe.
+3. Si quieres un icono en el escritorio, ejecuta Crear_acceso_directo.bat una vez.
+4. En el programa, crea tus categorias, productos y existencias.
+
+SI YA TENIAS UNA VERSION ANTERIOR
+1. Cierra el programa anterior.
+2. Haz una copia de toda la carpeta donde guardabas RegistroVentas.exe,
+   especialmente de la subcarpeta datos.
+3. Coloca el NUEVO RegistroVentas.exe en ESA MISMA carpeta, reemplazando el
+   exe anterior. Conserva la carpeta datos: contiene tu historial e imagenes.
+4. Abre la nueva version. Se crea una copia de seguridad de la base de datos
+   anterior en datos\ventas_copia_antes_inventario.db cuando corresponde.
+5. IMPORTANTE: Los productos antiguos se mantienen, pero debes registrar las
+   unidades que tienes ahora desde Inventario. No se inventan existencias.
+
+INVENTARIO
+- Se agrupa por nombre, categoria y precio de venta.
+- Gorra a $50.000 y gorra a $45.000 son dos grupos.
+- Dos entradas de gorra a $50.000 con costos distintos son un solo grupo;
+  internamente se conservan las cantidades y los costos de compra.
+- Para agregar unidades selecciona un producto en Inventario y pulsa
+  "Añadir unidades al seleccionado".
+- Al registrar una venta o un fiado con productos se descuentan las unidades.
+- Una venta no se guarda si no hay suficientes existencias.
+- Inversion en stock = suma de unidades disponibles x su costo de compra.
+- Los productos sin costo ingresado se contabilizan con costo cero;
+  eso subestima la inversion calculada.
+
+HISTORIAL, FIADOS Y DATOS
+- El historial conserva los registros anteriores y los de las nuevas ventas.
+- Se mantienen clientes, fiados, abonos, imagenes, categorias y descuentos.
+- La aplicacion almacena los datos en la carpeta datos al lado del EXE.
+- No requiere internet para funcionar.
+- Esta version es EXCLUSIVAMENTE PARA WINDOWS. NO se sincroniza con Android.
+
+Si Windows muestra un aviso de seguridad al abrir un EXE no firmado, revisa
+su procedencia. Descargalo del apartado Actions de tu repositorio GitHub.
