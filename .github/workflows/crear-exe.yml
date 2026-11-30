@@ -32,7 +32,7 @@ jobs:
 
       - name: Crear programa para Windows
         run: |
-          pyinstaller --noconfirm --clean --onefile --windowed --name RegistroVentas --add-data "datos/dinero_predeterminado;datos/dinero_predeterminado" app.py
+          pyinstaller --noconfirm --clean --onefile --windowed --name RegistroVentas --manifest windows-dpi.manifest --add-data "datos/dinero_predeterminado;datos/dinero_predeterminado" app.py
 
       - name: Preparar paquete sencillo de instalacion
         shell: pwsh
