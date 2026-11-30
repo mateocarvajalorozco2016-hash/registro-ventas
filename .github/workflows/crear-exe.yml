@@ -34,9 +34,15 @@ jobs:
         run: |
           pyinstaller --noconfirm --clean --onefile --windowed --name RegistroVentas --add-data "datos/dinero_predeterminado;datos/dinero_predeterminado" app.py
 
-      - name: Subir EXE listo para descargar
+      - name: Preparar paquete sencillo de instalacion
+        shell: pwsh
+        run: |
+          Copy-Item "Crear_acceso_directo.bat" "dist/Crear_acceso_directo.bat"
+          Copy-Item "INSTRUCCIONES-WINDOWS.txt" "dist/INSTRUCCIONES-WINDOWS.txt"
+
+      - name: Subir ZIP de Windows listo para descargar
         uses: actions/upload-artifact@v4
         with:
           name: RegistroVentas-Windows-Inventario
-          path: dist/RegistroVentas.exe
+          path: dist/
           if-no-files-found: error
