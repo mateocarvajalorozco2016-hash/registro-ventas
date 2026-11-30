@@ -3,7 +3,20 @@ import os
 import shutil
 import sqlite3
 import sys
+import ctypes
 import uuid
+
+# En Windows declaramos la aplicación consciente de la escala DPI ANTES de
+# importar Tkinter o abrir ventanas. Sin esto Windows puede ampliar una imagen
+# de toda la ventana, dejando texto y números borrosos.
+if sys.platform == "win32":
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)  # SYSTEM_DPI_AWARE
+    except (AttributeError, OSError):
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()
+        except (AttributeError, OSError):
+            pass
 from datetime import datetime, timedelta
 from difflib import SequenceMatcher, get_close_matches
 from pathlib import Path
