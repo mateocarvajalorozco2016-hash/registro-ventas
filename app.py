@@ -480,6 +480,10 @@ class App(tk.Tk):
                  font=("Segoe UI", 9, "bold")).pack(anchor="w", padx=12, pady=(5, 1))
         self.cash_buttons_frame = tk.Frame(money_box, bg="#f8fafb")
         self.cash_buttons_frame.pack(fill="x", padx=8, pady=(0, 3))
+        # Mantener las siete denominaciones visibles, incluso con escalado DPI.
+        # En pantallas amplias los billetes se ven un poco más grandes.
+        self.cash_button_width = 160
+        self.cash_buttons_frame.bind("<Configure>", self.on_cash_frame_resized)
         custom = tk.Frame(money_box, bg="#f8fafb")
         custom.pack(fill="x", padx=10, pady=(0, 6))
         tk.Label(custom, text="Valor recibido", bg="#f8fafb", fg=self.MUTED,
@@ -862,28 +866,45 @@ class App(tk.Tk):
             self.total_label.config(text=f"TOTAL  {money(total)}")
         self.update_payment_display()
 
+    def on_cash_frame_resized(self, event):
+        # No separar los billetes para ocupar toda la pantalla: quedan juntos.
+        # Ajustamos únicamente cuando hay un cambio real del ancho disponible.
+        if event.width < 360:
+            return
+        gap = 2  # un píxel por lado
+        available = max(98, (event.width - 8) // len(DENOMINATIONS) - gap)
+        desired = min(160, available)
+        if abs(desired - self.cash_button_width) >= 3:
+            self.cash_button_width = desired
+            self.render_cash_buttons()
+
     def render_cash_buttons(self):
         for w in self.cash_buttons_frame.winfo_children():
             w.destroy()
 
-        # Cada billete conserva su propio ancho. No usamos columnas con weight=1,
-        # porque eso era lo que producía los grandes huecos de la captura.
+        # Billetes ligeramente más grandes, compactos y en una sola fila.
+        # En pantallas estrechas se adaptan para que quepan los siete.
+        button_width = self.cash_button_width
+        image_width = button_width - 4
+        image_height = round(image_width * 0.52)
+        button_height = image_height + 8
         for denomination in DENOMINATIONS:
             relative = self.money_paths.get(denomination, "")
             if not relative:
                 default = DEFAULT_MONEY / f"{denomination}.png"
                 if default.exists():
                     relative = str(default)
-            photo = self.load_photo(relative, 120, 62, f"money-{denomination}")
-            holder = tk.Frame(self.cash_buttons_frame, bg="#f8fafb", width=124, height=70)
-            holder.pack(side="left", padx=2, pady=1)
+            photo = self.load_photo(relative, image_width, image_height, f"money-{denomination}")
+            holder = tk.Frame(self.cash_buttons_frame, bg="#f8fafb",
+                              width=button_width, height=button_height)
+            holder.pack(side="left", padx=1, pady=1)
             holder.pack_propagate(False)
             btn = self.make_button(
                 holder,
                 money(denomination) if not photo else "",
                 lambda value=denomination: self.add_received(value),
                 bg="#edf1f4", fg="#252a31", activebackground="#e0e5e9",
-                font=("Segoe UI", 8, "bold")
+                font=("Segoe UI", 9, "bold")
             )
             btn.pack(fill="both", expand=True)
             if photo:
