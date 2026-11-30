@@ -1496,7 +1496,7 @@ class App(tk.Tk):
             sales = self._history_grouped_sales(start, end)
             tk.Label(
                 head,
-                text=f"{len(sales)} ventas   •   Total cobrado: {money(total)}",
+                text=f"{len(sales)} ventas   •   Total vendido (incluye fiados): {money(total)}",
                 bg="white", fg=self.MUTED,
                 font=("Segoe UI", 11, "bold")
             ).pack(anchor="w", padx=18, pady=(0, 15))
@@ -2742,22 +2742,27 @@ class App(tk.Tk):
         total_units = sum(r[4] for r in rows)
         total_investment = sum(r[5] for r in rows)
         total_potential = sum(r[3]*r[4] for r in rows)
-        tk.Label(summary, text=f"Unidades: {total_units}     Inversión: {money(total_investment)}     Valor de venta: {money(total_potential)}",
+        tk.Label(summary, text=f"Unidades disponibles: {total_units}      Dinero invertido: {money(total_investment)}",
                  bg="white", fg="#20242a", font=("Segoe UI", 13, "bold")).pack(anchor="w")
+        tk.Label(summary, text=f"Venta posible: {money(total_potential)}      Ganancia bruta posible: {money(total_potential - total_investment)}",
+                 bg="white", fg="#20242a", font=("Segoe UI", 12)).pack(anchor="w", pady=(3, 0))
+        tk.Label(summary, text="Los costos que no ingreses cuentan como $0 y pueden hacer que la inversión y ganancia estimadas sean inexactas.",
+                 bg="white", fg=self.MUTED, font=("Segoe UI", 9)).pack(anchor="w", pady=(4, 0))
         controls = tk.Frame(self.body, bg=self.BG)
         controls.pack(fill="x", pady=(0, 8))
         self.make_button(controls, "＋ Nuevo producto", self.add_product, bg=self.GREEN, fg="white").pack(side="left", padx=(0, 8), ipady=7, ipadx=9)
         self.make_button(controls, "＋ Añadir unidades al seleccionado", lambda: self.inventory_restock(tree), bg="#e0edf8", fg="#184d77").pack(side="left", ipady=7, ipadx=9)
-        columns = ("producto", "categoria", "precio", "unidades", "inversion", "venta")
+        columns = ("producto", "categoria", "precio", "unidades", "costo_promedio", "inversion", "venta")
         container = tk.Frame(self.body, bg="white")
         container.pack(fill="both", expand=True)
         tree = ttk.Treeview(container, columns=columns, show="headings", selectmode="browse")
-        headings = ("Producto", "Categoría", "Precio de venta", "Unidades", "Inversión", "Venta potencial")
+        headings = ("Producto", "Categoría", "Precio de venta", "Unidades", "Costo promedio", "Inversión", "Venta potencial")
         for key, title in zip(columns, headings):
             tree.heading(key, text=title)
-            tree.column(key, width=150 if key != "producto" else 230, anchor="center")
+            tree.column(key, width=140 if key != "producto" else 220, anchor="center")
         for pid, name, cat, price, qty, investment in rows:
-            tree.insert("", "end", iid=str(pid), values=(name,cat,money(price),qty,money(investment),money(qty*price)))
+            average = round(investment / qty) if qty else 0
+            tree.insert("", "end", iid=str(pid), values=(name,cat,money(price),qty,money(average),money(investment),money(qty*price)))
         scroll = ttk.Scrollbar(container, orient="vertical", command=tree.yview)
         tree.configure(yscrollcommand=scroll.set)
         tree.pack(side="left", fill="both", expand=True)
