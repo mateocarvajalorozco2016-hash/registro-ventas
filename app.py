@@ -724,7 +724,7 @@ class App(tk.Tk):
         # Cinco productos exactos por fila, para que las imágenes y nombres
         # tengan un tamaño cómodo y la vista quede siempre ordenada.
         columns = 5
-        card_w, card_h = 138, 178
+        card_w, card_h = 138, 194
         for col in range(columns):
             self.products_area.grid_columnconfigure(col, weight=1, uniform="product")
         self.products_canvas.yview_moveto(0)
@@ -2009,6 +2009,9 @@ class App(tk.Tk):
         row = c.execute("SELECT nombre,imagen FROM productos WHERE id=?", (pid,)).fetchone()
         c.close()
         if not row:
+            return
+        if self.stock_for_product(pid) > 0:
+            messagebox.showwarning("Inventario", "Primero debes vender o ajustar las unidades. No se puede eliminar un producto que todavía tiene existencias.")
             return
         if not messagebox.askyesno("Confirmar eliminación", f'¿Eliminar el producto "{row[0]}"?', parent=self):
             return
