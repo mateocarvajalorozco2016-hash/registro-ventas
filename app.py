@@ -1796,13 +1796,40 @@ class App(tk.Tk):
     def add_product(self):
         w = tk.Toplevel(self)
         w.title("Agregar producto")
-        w.geometry("720x740")
+        w.geometry("720x720")
+        w.minsize(560, 470)
         w.resizable(True, True)
         w.transient(self)
         w.grab_set()
         w.configure(bg="white")
-        tk.Label(w, text="Agregar producto", bg="white", fg="#17191d", font=("Segoe UI", 19, "bold")).pack(pady=(20, 14))
-        form = tk.Frame(w, bg="white")
+
+        # El botón de guardar queda siempre visible: el resto es desplazable.
+        footer = tk.Frame(w, bg="white", highlightthickness=1, highlightbackground="#e1e5e9")
+        footer.pack(side="bottom", fill="x")
+
+        scroll_host = tk.Frame(w, bg="white")
+        scroll_host.pack(side="top", fill="both", expand=True)
+        scrollbar = ttk.Scrollbar(scroll_host, orient="vertical")
+        scrollbar.pack(side="right", fill="y")
+        canvas = tk.Canvas(scroll_host, bg="white", bd=0, highlightthickness=0,
+                           yscrollcommand=scrollbar.set)
+        canvas.pack(side="left", fill="both", expand=True)
+        scrollbar.configure(command=canvas.yview)
+        content = tk.Frame(canvas, bg="white")
+        inner = canvas.create_window((0, 0), window=content, anchor="nw")
+        content.bind("<Configure>", lambda _e: canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.bind("<Configure>", lambda e: canvas.itemconfigure(inner, width=e.width))
+
+        def scroll_form(event):
+            if event.delta:
+                steps = max(1, abs(int(event.delta / 120)))
+                canvas.yview_scroll(-steps if event.delta > 0 else steps, "units")
+
+        w.bind("<MouseWheel>", scroll_form)
+
+        tk.Label(content, text="Agregar producto", bg="white", fg="#17191d",
+                 font=("Segoe UI", 19, "bold")).pack(pady=(18, 12))
+        form = tk.Frame(content, bg="white")
         form.pack(fill="x", padx=30)
         tk.Label(form, text="Nombre", bg="white", fg="#333", font=("Segoe UI", 10, "bold")).pack(anchor="w")
         name_entry = tk.Entry(form, font=("Segoe UI", 12), relief="solid", bd=1)
@@ -1827,7 +1854,7 @@ class App(tk.Tk):
         combo = ttk.Combobox(form, textvariable=category_var, values=categories, state="readonly" if categories else "disabled")
         combo.pack(fill="x", pady=(3, 12), ipady=4)
         image_holder = {"path": "", "relative": ""}
-        preview_frame = tk.Frame(w, bg="#f0f2f4", width=620, height=180,
+        preview_frame = tk.Frame(content, bg="#f0f2f4", width=620, height=235,
                                  highlightthickness=1, highlightbackground="#dfe3e8")
         preview_frame.pack(fill="both", expand=True, padx=30, pady=8)
         preview_frame.pack_propagate(False)
@@ -1842,14 +1869,15 @@ class App(tk.Tk):
             image_holder["path"] = path
             try:
                 im = Image.open(path).convert("RGB")
-                im.thumbnail((590, 285), Image.Resampling.LANCZOS)
+                im.thumbnail((590, 210), Image.Resampling.LANCZOS)
                 ph = ImageTk.PhotoImage(im)
                 preview.configure(image=ph, text="")
                 preview.image = ph
             except Exception:
                 messagebox.showerror("Imagen", "No se pudo abrir esa imagen.", parent=w)
 
-        self.make_button(w, "🖼 Seleccionar imagen", choose_image, bg="#e9edf1", fg="#252a31").pack(pady=6, ipady=7, ipadx=8)
+        self.make_button(content, "🖼 Seleccionar imagen", choose_image,
+                         bg="#e9edf1", fg="#252a31").pack(pady=(6, 18), ipady=7, ipadx=8)
 
         def save():
             name = name_entry.get().strip()
@@ -1893,8 +1921,8 @@ class App(tk.Tk):
             except Exception as exc:
                 messagebox.showerror("Producto", f"No se pudo guardar el producto.\n{exc}", parent=w)
 
-        self.make_button(w, "GUARDAR PRODUCTO", save, bg=self.GREEN, fg="white",
-                         font=("Segoe UI", 11, "bold")).pack(fill="x", padx=30, pady=18, ipady=9)
+        self.make_button(footer, "GUARDAR PRODUCTO", save, bg=self.GREEN, fg="white",
+                         font=("Segoe UI", 11, "bold")).pack(fill="x", padx=20, pady=12, ipady=9)
         name_entry.focus_set()
 
     def edit_product(self):
